@@ -1,35 +1,39 @@
 # Contributing
 
-## First-time setup
+## First-time project setup
 
-Install Git, GitHub CLI, Node.js, npm, and pnpm. Authenticate GitHub CLI as the
-`sawaconna` account, clone the repository, and run:
+Install Git, GitHub CLI, Node.js, and npm. Authenticate GitHub CLI as `sawaconna`.
+pnpm, Docker, and the Vercel CLI are detected by the doctor but are optional.
+
+To adopt a stable scaffold checkout into a SAWA repository:
 
 ```bash
+./scripts/adopt.sh /path/to/sawaconna-project
+cd /path/to/sawaconna-project
 ./scripts/bootstrap.sh
 ```
 
-Bootstrap sets only repository-local Git identity and hooks. It is safe to run
-again. Use `./scripts/doctor.sh` for a complete diagnostic report.
+Review the adoption summary and commit `.sawa-scaffold-version` and
+`.sawa-scaffold-manifest` with the installed assets.
 
-## Make a change
+## Updating a project
 
-Create a branch with an approved prefix:
-
-```bash
-git switch -c feature/short-description
-```
-
-Valid prefixes are `feature/`, `bugfix/`, `hotfix/`, and `release/`. Commits and
-pushes directly on `main` or `staging` are blocked.
-
-Commit one logical change at a time using Conventional Commits, for example:
+From a checkout of the newer scaffold release:
 
 ```bash
-git commit -m "feat: add project health endpoint"
+./scripts/update.sh /path/to/sawaconna-project
 ```
 
-Before pushing, run the repository's documented lint, type-check, test, and build
-commands. Push your branch, open a pull request, complete the template, and request
-review. See `PROJECT_RULES.md` for the complete policy.
+Review every `KEEP` result as a project customization. Resolve differences
+deliberately; do not replace project-specific documentation or policy silently.
+Then run bootstrap plus the consuming project's lint, type-check, tests, and build.
 
+## Making scaffold changes
+
+Create a branch using `feature/`, `bugfix/`, `hotfix/`, or `release/`. Use
+Conventional Commits and keep each pull request focused. Update `VERSION` according
+to semantic versioning, validate Bash syntax, hooks, adoption, update behavior, and
+version detection, then test the change in a real SAWA repository before promotion.
+
+Direct commits and pushes to `main` and `staging` are prohibited. Open a pull
+request into `staging`, complete the template, and obtain review before merge.

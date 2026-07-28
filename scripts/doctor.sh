@@ -1,56 +1,66 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_PATH="${BASH_SOURCE[0]}"
+SCRIPT_DIR="$(cd "${SCRIPT_PATH%/*}" && pwd)"
 source "$SCRIPT_DIR/lib/common.sh"
 
-printf 'SAWA project doctor\n\n'
+printf 'SAWA project doctor\n'
+printf 'Engineering Scaffold Version: %s\n\n' "$(scaffold_version)"
 failed=0
 
 check_required_tool() {
-  local tool="$1"
+  local label="$1" tool="$2"
   if command -v "$tool" >/dev/null 2>&1; then
-    pass "$tool is installed ($("$tool" --version 2>&1 | head -n 1))."
+    pass "$label: $("$tool" --version 2>&1 | head -n 1)"
   else
-    fail "$tool is required but was not found."
+    fail "$label: required but not found."
     failed=1
   fi
 }
 
 check_optional_tool() {
-  local tool="$1"
+  local label="$1" tool="$2"
   if command -v "$tool" >/dev/null 2>&1; then
-    pass "$tool is installed ($("$tool" --version 2>&1 | head -n 1))."
+    pass "$label: $("$tool" --version 2>&1 | head -n 1)"
   else
-    info "$tool is not installed (optional)."
+    info "$label: not installed (optional)."
   fi
 }
 
-check_required_tool git
-check_required_tool gh
-check_required_tool node
-check_required_tool npm
-check_required_tool pnpm
-check_optional_tool docker
-check_optional_tool vercel
-
-if curl --silent --show-error --fail --head --max-time 10 https://github.com >/dev/null 2>&1; then
-  pass "Internet connectivity to github.com is available."
+if require_git_repository >/dev/null; then
+  pass "Repository Status: Git repository detected."
+  if [[ -z "$(git status --porcelain 2>/dev/null)" ]]; then
+    pass "Repository Status: working tree is clean."
+  else
+    info "Repository Status: working tree has uncommitted changes."
+  fi
 else
-  fail "Cannot reach https://github.com."
   failed=1
 fi
+verify_origin || failed=1
+verify_git_identity || failed=1
+verify_gh_auth || failed=1
+verify_branch || failed=1
+verify_hooks || failed=1
+check_required_tool "Git" git
+check_required_tool "Node" node
+check_required_tool "npm" npm
+check_optional_tool "pnpm" pnpm
+check_optional_tool "Docker" docker
+check_optional_tool "Vercel CLI" vercel
 
-if require_git_repository >/dev/null; then
-  "$SCRIPT_DIR/git/verify-git.sh" || failed=1
+if command -v curl >/dev/null 2>&1 &&
+   curl --silent --show-error --fail --head --max-time 10 https://github.com >/dev/null 2>&1; then
+  pass "Internet: github.com is reachable."
 else
+  fail "Internet: cannot reach https://github.com (curl is required)."
   failed=1
 fi
 
 printf '\n'
 if (( failed )); then
-  fail "Doctor found one or more problems."
+  fail "Overall: FAIL"
   exit 1
 fi
-pass "All required checks passed."
-
+pass "Overall: PASS"

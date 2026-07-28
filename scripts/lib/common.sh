@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 
-# Shared, sourceable policy helpers. Keep this file free of side effects.
-
-SAWA_GIT_NAME="sawaconna"
-SAWA_GIT_EMAIL="272662102+sawaconna@users.noreply.github.com"
-SAWA_GITHUB_OWNER="sawaconna"
+# Shared, sourceable policy helpers. Keep this file free of operational side effects.
 
 pass() { printf 'PASS  %s\n' "$1"; }
 fail() { printf 'FAIL  %s\n' "$1" >&2; }
@@ -23,22 +19,53 @@ require_git_repository() {
   printf '%s\n' "$root"
 }
 
+load_scaffold_config() {
+  local root config required
+  root="$(require_git_repository)" || return 1
+  config="${SAWA_SCAFFOLD_CONFIG:-$root/scaffold.config}"
+  if [[ ! -f "$config" ]]; then
+    fail "Missing scaffold configuration: $config"
+    return 1
+  fi
+
+  # shellcheck disable=SC1090
+  source "$config"
+  for required in GITHUB_OWNER DEFAULT_BRANCH STAGING_BRANCH EXPECTED_GIT_NAME EXPECTED_GIT_EMAIL; do
+    if [[ -z "${!required:-}" ]]; then
+      fail "Missing required scaffold.config value: $required"
+      return 1
+    fi
+  done
+}
+
+scaffold_version() {
+  local root
+  root="$(require_git_repository)" || return 1
+  if [[ -f "$root/.sawa-scaffold-version" ]]; then
+    head -n 1 "$root/.sawa-scaffold-version"
+  elif [[ -f "$root/VERSION" ]]; then
+    head -n 1 "$root/VERSION"
+  else
+    printf '1.0.0 (unversioned)\n'
+  fi
+}
+
 verify_git_identity() {
   local name email failed=0
   name="$(git config --local --get user.name 2>/dev/null || true)"
   email="$(git config --local --get user.email 2>/dev/null || true)"
 
-  if [[ "$name" == "$SAWA_GIT_NAME" ]]; then
-    pass "Repository Git user.name is $SAWA_GIT_NAME."
+  if [[ "$name" == "$EXPECTED_GIT_NAME" ]]; then
+    pass "Git Identity: user.name=$EXPECTED_GIT_NAME"
   else
-    fail "Repository Git user.name must be '$SAWA_GIT_NAME' (found '${name:-unset}')."
+    fail "Git Identity: user.name must be '$EXPECTED_GIT_NAME' (found '${name:-unset}')."
     failed=1
   fi
 
-  if [[ "$email" == "$SAWA_GIT_EMAIL" ]]; then
-    pass "Repository Git user.email is $SAWA_GIT_EMAIL."
+  if [[ "$email" == "$EXPECTED_GIT_EMAIL" ]]; then
+    pass "Git Identity: user.email=$EXPECTED_GIT_EMAIL"
   else
-    fail "Repository Git user.email must be '$SAWA_GIT_EMAIL' (found '${email:-unset}')."
+    fail "Git Identity: user.email must be '$EXPECTED_GIT_EMAIL' (found '${email:-unset}')."
     failed=1
   fi
 
@@ -48,13 +75,13 @@ verify_git_identity() {
 verify_origin() {
   local origin
   origin="$(git remote get-url origin 2>/dev/null || true)"
-  if [[ "$origin" =~ ^git@github\.com:${SAWA_GITHUB_OWNER}/[^/]+(\.git)?$ ]] ||
-     [[ "$origin" =~ ^https://github\.com/${SAWA_GITHUB_OWNER}/[^/]+(\.git)?$ ]]; then
-    pass "Origin belongs to github.com/$SAWA_GITHUB_OWNER ($origin)."
+  if [[ "$origin" =~ ^git@github\.com:${GITHUB_OWNER}/[^/]+(\.git)?$ ]] ||
+     [[ "$origin" =~ ^https://github\.com/${GITHUB_OWNER}/[^/]+(\.git)?$ ]]; then
+    pass "Repository Status: origin belongs to github.com/$GITHUB_OWNER ($origin)."
     return 0
   fi
 
-  fail "Origin must be git@github.com:$SAWA_GITHUB_OWNER/<repo>.git or https://github.com/$SAWA_GITHUB_OWNER/<repo>.git (found '${origin:-unset}')."
+  fail "Repository Status: origin must belong to github.com/$GITHUB_OWNER (found '${origin:-unset}')."
   return 1
 }
 
@@ -67,21 +94,21 @@ verify_branch() {
   branch="$(current_branch)"
 
   if [[ -z "$branch" ]]; then
-    fail "A named branch is required; detached HEAD is not allowed."
+    fail "Branch: detached HEAD is not allowed."
     return 1
   fi
 
   case "$branch" in
     feature/*|bugfix/*|hotfix/*|release/*)
-      pass "Branch '$branch' follows SAWA policy."
+      pass "Branch: '$branch' follows SAWA policy."
       return 0
       ;;
-    main|staging)
-      fail "Direct commits and pushes on protected branch '$branch' are not allowed."
+    "$DEFAULT_BRANCH"|"$STAGING_BRANCH")
+      fail "Branch: direct commits and pushes on protected branch '$branch' are not allowed."
       return 1
       ;;
     *)
-      fail "Branch '$branch' must use feature/, bugfix/, hotfix/, or release/."
+      fail "Branch: '$branch' must use feature/, bugfix/, hotfix/, or release/."
       return 1
       ;;
   esac
@@ -90,23 +117,43 @@ verify_branch() {
 verify_gh_auth() {
   local account
   if ! command -v gh >/dev/null 2>&1; then
-    fail "GitHub CLI (gh) is required."
+    fail "GitHub Authentication: GitHub CLI (gh) is required."
     return 1
   fi
 
   if ! gh auth status --hostname github.com >/dev/null 2>&1; then
-    fail "GitHub CLI is not authenticated to github.com. Run 'gh auth login'."
+    fail "GitHub Authentication: not authenticated to github.com."
     return 1
   fi
 
   account="$(gh api user --jq .login 2>/dev/null || true)"
-  if [[ "$account" == "$SAWA_GITHUB_OWNER" ]]; then
-    pass "GitHub CLI is authenticated as $SAWA_GITHUB_OWNER."
+  if [[ "$account" == "$GITHUB_OWNER" ]]; then
+    pass "GitHub Authentication: authenticated as $GITHUB_OWNER."
     return 0
   fi
 
-  fail "GitHub CLI must be authenticated as '$SAWA_GITHUB_OWNER' (found '${account:-unknown}')."
+  fail "GitHub Authentication: expected '$GITHUB_OWNER' (found '${account:-unknown}')."
   return 1
+}
+
+verify_hooks() {
+  local root hooks_path hook failed=0
+  root="$(require_git_repository)" || return 1
+  hooks_path="$(git config --local --get core.hooksPath 2>/dev/null || true)"
+  if [[ "$hooks_path" != ".githooks" ]]; then
+    fail "Hooks: core.hooksPath must be .githooks (found '${hooks_path:-unset}')."
+    return 1
+  fi
+
+  for hook in pre-commit pre-push commit-msg; do
+    if [[ -f "$root/.githooks/$hook" && -x "$root/.githooks/$hook" ]]; then
+      pass "Hooks: $hook is installed and executable."
+    else
+      fail "Hooks: $hook is missing or not executable."
+      failed=1
+    fi
+  done
+  return "$failed"
 }
 
 verify_commit_message_file() {
@@ -126,3 +173,4 @@ verify_commit_message_file() {
   return 1
 }
 
+load_scaffold_config
