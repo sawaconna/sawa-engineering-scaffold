@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+source "$ROOT/scripts/lib/common.sh"
+verify_commit_message_file "$1"
+
